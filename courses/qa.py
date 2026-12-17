@@ -48,6 +48,12 @@ def search(question: str, k: int = TOP_K) -> list[dict]:
     return [r for r in rows if r["similarity"] >= MIN_SIMILARITY]
 
 
+def _has_course_content() -> bool:
+    with db.conn() as c:
+        return c.execute("SELECT EXISTS (SELECT 1 FROM chunks ch JOIN courses co ON co.id = ch.course_id "
+                         "WHERE co.enabled) AS x").fetchone()["x"]
+
+
 def _course_source(i: int, h: dict) -> dict:
     return {"ref": str(i), "type": "course", "course": h["course"], "chapter": h["chapter"],
             "lecture": h["lecture"], "time": fmt_time(h["start_sec"]),
@@ -78,6 +84,11 @@ def ask(question: str, mode: str, history: list[dict] | None = None, model: str 
         for i, h in enumerate(hits, 1))
 
     if mode == "courses":
+        if not hits and not _has_course_content():
+            return {"answer": "You haven't imported any courses yet, or they're all switched off, so there's nothing "
+                              "to search. Go to **Settings** to import courses or switch some on. "
+                              "Until then, set the answer source to **Internet** in Settings.",
+                    "sources": []}
         if not hits:
             return {"answer": "I couldn't find anything about this in the courses you've ticked. "
                               "Try rephrasing, tick more courses in Settings, or switch to **Internet** or **Both**.",

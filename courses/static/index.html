@@ -23,13 +23,9 @@
 </main>
 <div class="composer">
   <div class="inner">
-    <div class="modes" id="modes">
-      <button data-mode="courses">📚 My courses</button>
-      <button data-mode="web">🌐 Internet</button>
-      <button data-mode="both">📚+🌐 Both</button>
-    </div>
+    <div class="source">Answering from <b id="source"></b> · <a href="{{BASE}}/settings">change</a></div>
     <form class="row" id="form">
-      <textarea id="q" rows="1" placeholder="Ask a question…" required></textarea>
+      <textarea id="q" rows="1" placeholder="Ask a question…"></textarea>
       <button class="primary" id="send">Ask</button>
     </form>
   </div>
@@ -52,10 +48,8 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": 
 
 function setMode(m) {
   mode = m;
-  document.querySelectorAll("#modes button").forEach(b => b.classList.toggle("on", b.dataset.mode === m));
-  try { localStorage.setItem("mode", m); } catch (e) {}
+  document.getElementById("source").textContent = { courses: "📚 My courses", web: "🌐 Internet", both: "📚+🌐 Courses + internet" }[m];
 }
-document.querySelectorAll("#modes button").forEach(b => b.onclick = () => setMode(b.dataset.mode));
 
 function renderAnswer(el, res, usedMode) {
   const byRef = Object.fromEntries(res.sources.map(s => [s.ref, s]));
@@ -74,7 +68,7 @@ function renderAnswer(el, res, usedMode) {
 document.getElementById("form").onsubmit = async e => {
   e.preventDefault();
   const question = q.value.trim();
-  if (!question) return;
+  if (!question) { q.focus(); return; }
   document.getElementById("empty")?.remove();
   const turn = document.createElement("div");
   turn.className = "turn";
@@ -99,16 +93,14 @@ async function loadBudget() {
   try { const b = await api("/api/budget"); document.getElementById("budget").textContent = `$${b.spent.toFixed(2)} of $${b.limit}`; } catch (e) {}
 }
 (async () => {
-  let saved = null;
-  try { saved = localStorage.getItem("mode"); } catch (e) {}
   try {
     const [s, courses] = await Promise.all([api("/api/settings"), api("/api/courses")]);
-    setMode(saved || s.default_mode);
+    setMode(s.default_mode);
     const on = courses.filter(c => c.enabled).length;
     document.getElementById("coverage").innerHTML = courses.length
       ? `Searching ${on} of ${courses.length} course${courses.length === 1 ? "" : "s"}. <a href="${BASE}/settings">Change</a>`
       : `No courses yet. <a href="${BASE}/settings">Import your courses</a> to get started.`;
-  } catch (e) { setMode(saved || "courses"); }
+  } catch (e) { setMode("courses"); }
   loadBudget();
 })();
 </script>

@@ -127,3 +127,18 @@ def test_settings_and_bad_input(client):
     assert client.post("/api/import", files=[bad]).status_code == 400
     bm = client.get("/api/bookmarklet").text
     assert bm.startswith("javascript:") and "__HAVE__" not in bm
+
+
+def test_login_can_be_switched_off(client, monkeypatch):
+    from courses import app as appmod
+    monkeypatch.setattr(appmod, "LOGIN_REQUIRED", False)
+    assert client.get("/api/courses").status_code == 200
+    r = client.get("/login", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/courses/"
+    assert 'style="display:none"' in client.get("/settings").text
+
+
+def test_empty_library_says_so(client):
+    login(client)
+    res = client.post("/api/ask", json={"question": "python lists?", "mode": "courses"}).json()
+    assert "haven't imported any courses" in res["answer"] and res["sources"] == []

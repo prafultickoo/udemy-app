@@ -44,9 +44,7 @@ input[type=password], input[type=search], select, textarea { font: inherit; colo
 .thinking { color: var(--muted); font-style: italic; }
 .composer { position: fixed; left: 0; right: 0; bottom: 0; background: var(--card); border-top: 1px solid var(--line); padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); }
 .composer .inner { max-width: 780px; margin: 0 auto; }
-.modes { display: flex; gap: 6px; margin-bottom: 8px; }
-.modes button { flex: 1; padding: 6px 4px; font-size: 14px; }
-.modes button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.source { font-size: 13px; color: var(--muted); margin-bottom: 8px; }
 .row { display: flex; gap: 8px; align-items: flex-end; }
 .row textarea { resize: none; min-height: 44px; max-height: 160px; }
 

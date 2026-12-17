@@ -9,7 +9,7 @@
 <header>
   <a class="icon" href="{{BASE}}/" title="Back">←</a>
   <h1>Settings</h1>
-  <form method="post" action="{{BASE}}/logout"><button class="danger" style="font-size:14px">Log out</button></form>
+  <form method="post" action="{{BASE}}/logout" style="display:{{LOGOUT_DISPLAY}}"><button class="danger" style="font-size:14px">Log out</button></form>
 </header>
 <main style="padding-bottom:40px">
 
@@ -26,7 +26,7 @@
 
   <section class="card">
     <h2 style="margin-top:0;font-size:18px">Answers</h2>
-    <label class="muted" for="mode">Default answer source</label>
+    <label class="muted" for="mode">Where answers come from</label>
     <select id="mode">
       <option value="courses">📚 My courses only</option>
       <option value="web">🌐 Internet only</option>
@@ -108,7 +108,7 @@ async function saveSetting(body) {
   await api("/api/settings", { method: "POST", body: JSON.stringify(body) });
   const s = document.getElementById("saved"); s.textContent = "Saved ✓"; setTimeout(() => s.textContent = "", 1500);
 }
-document.getElementById("mode").onchange = e => { try { localStorage.removeItem("mode"); } catch (x) {} saveSetting({ default_mode: e.target.value }); };
+document.getElementById("mode").onchange = e => saveSetting({ default_mode: e.target.value });
 document.getElementById("model").onchange = e => saveSetting({ answer_model: e.target.value });
 
 async function loadBookmarklet() {

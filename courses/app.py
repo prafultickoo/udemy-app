@@ -9,6 +9,7 @@ import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+import httpx
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
@@ -22,6 +23,7 @@ BASE = os.environ.get("BASE_PATH", "").rstrip("/")  # public prefix, e.g. "/cour
 COOKIE = "courses_session"
 SESSION_DAYS = 30
 OPEN_PATHS = ("/health", "/login", "/static/")
+LOGIN_REQUIRED = os.environ.get("LOGIN_REQUIRED", "true").lower() != "false"
 
 
 @asynccontextmanager
@@ -57,7 +59,7 @@ _failures: list[float] = []
 @app.middleware("http")
 async def require_login(request: Request, call_next):
     path = request.url.path
-    if path.startswith(OPEN_PATHS) or _logged_in(request):
+    if not LOGIN_REQUIRED or path.startswith(OPEN_PATHS) or _logged_in(request):
         return await call_next(request)
     if path.startswith("/api/"):
         return JSONResponse({"error": "Please log in again."}, status_code=401)
@@ -66,13 +68,15 @@ async def require_login(request: Request, call_next):
 
 def _page(name: str, **values) -> HTMLResponse:
     text = (STATIC / name).read_text()
-    for k, v in {"BASE": BASE, **values}.items():
+    for k, v in {"BASE": BASE, "LOGOUT_DISPLAY": "block" if LOGIN_REQUIRED else "none", **values}.items():
         text = text.replace("{{" + k + "}}", v)
     return HTMLResponse(text, headers={"Cache-Control": "no-store"})
 
 
 @app.get("/login")
 def login_page(error: str = ""):
+    if not LOGIN_REQUIRED:
+        return RedirectResponse(f"{BASE}/", status_code=303)
     msg = {"wrong": "That password isn't right.", "locked": "Too many tries. Wait 15 minutes."}.get(error, "")
     return _page("login.html", ERROR=msg)
 
@@ -84,7 +88,8 @@ async def login(request: Request):
     if len(_failures) >= 10:
         return RedirectResponse(f"{BASE}/login?error=locked", status_code=303)
     form = await request.form()
-    if not hmac.compare_digest(str(form.get("password", "")).encode(), os.environ["APP_PASSWORD"].encode()):
+    if not hmac.compare_digest(str(form.get("password", "")).encode(), os.environ.get("APP_PASSWORD", "").encode()) \
+            or not os.environ.get("APP_PASSWORD"):
         _failures.append(now)
         return RedirectResponse(f"{BASE}/login?error=wrong", status_code=303)
     resp = RedirectResponse(f"{BASE}/", status_code=303)
@@ -146,6 +151,8 @@ def ask(body: AskBody):
         return qa.ask(q[:2000], body.mode, body.history, model if model in llm.ANSWER_MODELS else "pt-everyday")
     except llm.BudgetError as e:
         return JSONResponse({"error": str(e)}, status_code=402)
+    except httpx.HTTPError:
+        return JSONResponse({"error": "The AI service didn't respond properly. Try again in a minute."}, status_code=503)
 
 
 @app.get("/api/budget")
