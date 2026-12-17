@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="theme-color" content="#5624d0">
+<title>Courses</title>
+<link rel="stylesheet" href="{{BASE}}/static/style.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.1.6/purify.min.js"></script>
+</head>
+<body>
+<header>
+  <h1>📚 Courses</h1>
+  <span class="budget" id="budget"></span>
+  <a class="icon" href="{{BASE}}/settings" title="Settings">⚙️</a>
+</header>
+<main id="thread">
+  <div class="empty" id="empty">
+    <p style="font-size:40px;margin:0">📚</p>
+    <p>Ask anything about what your courses teach.</p>
+    <p class="muted" id="coverage"></p>
+  </div>
+</main>
+<div class="composer">
+  <div class="inner">
+    <div class="modes" id="modes">
+      <button data-mode="courses">📚 My courses</button>
+      <button data-mode="web">🌐 Internet</button>
+      <button data-mode="both">📚+🌐 Both</button>
+    </div>
+    <form class="row" id="form">
+      <textarea id="q" rows="1" placeholder="Ask a question…" required></textarea>
+      <button class="primary" id="send">Ask</button>
+    </form>
+  </div>
+</div>
+<script>
+const BASE = "{{BASE}}";
+const MODE_LABEL = { courses: "📚 From your courses", web: "🌐 From the internet", both: "📚+🌐 Courses + internet" };
+const thread = document.getElementById("thread"), q = document.getElementById("q"), send = document.getElementById("send");
+const history = [];
+let mode = "courses";
+
+async function api(path, opts = {}) {
+  const r = await fetch(BASE + path, { headers: { "Content-Type": "application/json" }, ...opts });
+  if (r.status === 401) { location.href = BASE + "/login"; throw new Error("Logged out"); }
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || data.detail || "Something went wrong (" + r.status + ")");
+  return data;
+}
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+function setMode(m) {
+  mode = m;
+  document.querySelectorAll("#modes button").forEach(b => b.classList.toggle("on", b.dataset.mode === m));
+  try { localStorage.setItem("mode", m); } catch (e) {}
+}
+document.querySelectorAll("#modes button").forEach(b => b.onclick = () => setMode(b.dataset.mode));
+
+function renderAnswer(el, res, usedMode) {
+  const byRef = Object.fromEntries(res.sources.map(s => [s.ref, s]));
+  let html = DOMPurify.sanitize(marked.parse(res.answer || ""));
+  html = html.replace(/\[(W?\d+)\]/g, (m, ref) => {
+    const s = byRef[ref];
+    if (!s) return m;
+    return `<a class="cite${s.type === "web" ? " w" : ""}" href="${esc(s.url || "#src-" + ref)}" target="_blank" rel="noopener">${ref}</a>`;
+  });
+  const srcs = res.sources.map(s => s.type === "web"
+    ? `<a class="src web" href="${esc(s.url)}" target="_blank" rel="noopener"><b>${s.ref}</b>${esc(s.title)}<div class="meta">${esc(new URL(s.url).hostname)}</div></a>`
+    : `<a class="src" ${s.url ? `href="${esc(s.url)}" target="_blank" rel="noopener"` : ""}><b>${s.ref}</b>${esc(s.lecture)}${s.time ? " · " + esc(s.time) : ""}<div class="meta">${esc(s.course)}${s.chapter ? " › " + esc(s.chapter) : ""}</div></a>`).join("");
+  el.innerHTML = `<span class="tag">${MODE_LABEL[usedMode]}</span>${html}` + (srcs ? `<div class="sources">${srcs}</div>` : "");
+}
+
+document.getElementById("form").onsubmit = async e => {
+  e.preventDefault();
+  const question = q.value.trim();
+  if (!question) return;
+  document.getElementById("empty")?.remove();
+  const turn = document.createElement("div");
+  turn.className = "turn";
+  turn.innerHTML = `<div class="q">${esc(question)}</div><div class="a"><span class="thinking">${mode === "courses" ? "Searching your courses…" : "Searching…"}</span></div>`;
+  thread.appendChild(turn);
+  turn.scrollIntoView({ behavior: "smooth" });
+  q.value = ""; q.style.height = ""; send.disabled = true;
+  const usedMode = mode;
+  try {
+    const res = await api("/api/ask", { method: "POST", body: JSON.stringify({ question, mode: usedMode, history }) });
+    renderAnswer(turn.querySelector(".a"), res, usedMode);
+    history.push({ question, answer: res.answer });
+    loadBudget();
+  } catch (err) {
+    turn.querySelector(".a").innerHTML = `<span class="error">${esc(err.message)}</span>`;
+  } finally { send.disabled = false; }
+};
+q.addEventListener("input", () => { q.style.height = ""; q.style.height = q.scrollHeight + "px"; });
+q.addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey && !matchMedia("(pointer:coarse)").matches) { e.preventDefault(); send.click(); } });
+
+async function loadBudget() {
+  try { const b = await api("/api/budget"); document.getElementById("budget").textContent = `$${b.spent.toFixed(2)} of $${b.limit}`; } catch (e) {}
+}
+(async () => {
+  let saved = null;
+  try { saved = localStorage.getItem("mode"); } catch (e) {}
+  try {
+    const [s, courses] = await Promise.all([api("/api/settings"), api("/api/courses")]);
+    setMode(saved || s.default_mode);
+    const on = courses.filter(c => c.enabled).length;
+    document.getElementById("coverage").innerHTML = courses.length
+      ? `Searching ${on} of ${courses.length} course${courses.length === 1 ? "" : "s"}. <a href="${BASE}/settings">Change</a>`
+      : `No courses yet. <a href="${BASE}/settings">Import your courses</a> to get started.`;
+  } catch (e) { setMode(saved || "courses"); }
+  loadBudget();
+})();
+</script>
+</body>
+</html>

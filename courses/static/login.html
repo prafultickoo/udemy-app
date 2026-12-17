@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Courses · Log in</title>
+<link rel="stylesheet" href="{{BASE}}/static/style.css">
+</head>
+<body>
+<main style="max-width:380px;padding-top:15vh">
+  <form class="card" method="post" action="{{BASE}}/login">
+    <h1 style="margin-top:0;font-size:22px">📚 Courses</h1>
+    <p class="muted">Ask questions across your Udemy courses.</p>
+    <input type="password" name="password" placeholder="Password" autocomplete="current-password" autofocus required>
+    <p class="error">{{ERROR}}</p>
+    <button class="primary" style="width:100%">Log in</button>
+  </form>
+</main>
+</body>
+</html>

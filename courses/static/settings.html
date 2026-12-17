@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Courses · Settings</title>
+<link rel="stylesheet" href="{{BASE}}/static/style.css">
+</head>
+<body>
+<header>
+  <a class="icon" href="{{BASE}}/" title="Back">←</a>
+  <h1>Settings</h1>
+  <form method="post" action="{{BASE}}/logout"><button class="danger" style="font-size:14px">Log out</button></form>
+</header>
+<main style="padding-bottom:40px">
+
+  <section class="card">
+    <h2 style="margin-top:0;font-size:18px">Your courses</h2>
+    <p class="muted">Only switched-on courses are searched when you ask a question.</p>
+    <div class="bar">
+      <input type="search" id="filter" placeholder="Filter courses…">
+      <button id="all-on">All on</button><button id="all-off">All off</button>
+    </div>
+    <div class="muted" id="count"></div>
+    <div id="courses"><p class="muted">Loading…</p></div>
+  </section>
+
+  <section class="card">
+    <h2 style="margin-top:0;font-size:18px">Answers</h2>
+    <label class="muted" for="mode">Default answer source</label>
+    <select id="mode">
+      <option value="courses">📚 My courses only</option>
+      <option value="web">🌐 Internet only</option>
+      <option value="both">📚+🌐 Both</option>
+    </select>
+    <p></p>
+    <label class="muted" for="model">AI model for answers</label>
+    <select id="model"></select>
+    <p class="muted" id="saved"></p>
+  </section>
+
+  <section class="card">
+    <h2 style="margin-top:0;font-size:18px">Import courses from Udemy</h2>
+    <p class="muted">Do this on a laptop or desktop, in Chrome, Edge or Firefox.</p>
+    <ol class="steps">
+      <li>Drag this button to your browser's bookmarks bar: <a class="bookmarklet" id="bm" href="#">⤓ Export to Courses</a><br>
+        <span class="muted">Drag it again after each import, so courses already in the app are skipped.</span></li>
+      <li>Open <a href="https://www.udemy.com/home/my-courses/learning/" target="_blank" rel="noopener">udemy.com</a> (logged in) and click the bookmark.</li>
+      <li>Tick the courses you want and click <b>Export</b>. It saves files to your Downloads folder. Only transcripts and article text are read, never videos.</li>
+      <li>Upload those files here:</li>
+    </ol>
+    <input type="file" id="files" accept=".json,application/json" multiple>
+    <p><button class="primary" id="upload">Import</button></p>
+    <p id="job" class="muted"></p>
+  </section>
+
+  <section class="card">
+    <h2 style="margin-top:0;font-size:18px">AI budget</h2>
+    <p id="budget" class="muted">Loading…</p>
+  </section>
+</main>
+<script>
+const BASE = "{{BASE}}";
+async function api(path, opts = {}) {
+  const r = await fetch(BASE + path, opts.body instanceof FormData ? opts : { headers: { "Content-Type": "application/json" }, ...opts });
+  if (r.status === 401) { location.href = BASE + "/login"; throw new Error("Logged out"); }
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || data.detail || "Something went wrong (" + r.status + ")");
+  return data;
+}
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+let courses = [];
+
+function renderCourses() {
+  const f = document.getElementById("filter").value.toLowerCase();
+  const list = courses.filter(c => c.title.toLowerCase().includes(f));
+  const on = courses.filter(c => c.enabled).length;
+  document.getElementById("count").textContent = courses.length ? `${on} of ${courses.length} switched on` : "";
+  document.getElementById("courses").innerHTML = !courses.length
+    ? '<p class="muted">No courses yet. Use "Import courses" below.</p>'
+    : list.map(c => `<div class="course">
+        ${c.image ? `<img src="${esc(c.image)}" alt="" loading="lazy">` : "<img alt=''>"}
+        <div class="info"><div>${esc(c.title)}</div>
+          <div class="muted">${c.lectures} lecture${c.lectures === 1 ? "" : "s"} · ${c.passages} passage${c.passages === 1 ? "" : "s"}
+            <button class="danger" data-del="${c.id}">Remove</button></div></div>
+        <label class="switch"><input type="checkbox" data-id="${c.id}" ${c.enabled ? "checked" : ""}><span></span></label>
+      </div>`).join("");
+}
+async function loadCourses() { courses = await api("/api/courses"); renderCourses(); }
+
+document.getElementById("courses").addEventListener("change", async e => {
+  const id = e.target.dataset.id; if (!id) return;
+  const c = courses.find(c => String(c.id) === id);
+  try { await api(`/api/courses/${id}`, { method: "POST", body: JSON.stringify({ enabled: e.target.checked }) }); c.enabled = e.target.checked; }
+  catch (err) { e.target.checked = !e.target.checked; alert(err.message); }
+  renderCourses();
+});
+document.getElementById("courses").addEventListener("click", async e => {
+  const id = e.target.dataset.del; if (!id) return;
+  const c = courses.find(c => String(c.id) === id);
+  if (!confirm(`Remove "${c.title}" from the app? You can import it again later.`)) return;
+  await api(`/api/courses/${id}`, { method: "DELETE" }); loadCourses(); loadBookmarklet();
+});
+document.getElementById("filter").oninput = renderCourses;
+for (const [btn, val] of [["all-on", true], ["all-off", false]])
+  document.getElementById(btn).onclick = async () => { await api("/api/courses/all", { method: "POST", body: JSON.stringify({ enabled: val }) }); loadCourses(); };
+
+async function saveSetting(body) {
+  await api("/api/settings", { method: "POST", body: JSON.stringify(body) });
+  const s = document.getElementById("saved"); s.textContent = "Saved ✓"; setTimeout(() => s.textContent = "", 1500);
+}
+document.getElementById("mode").onchange = e => { try { localStorage.removeItem("mode"); } catch (x) {} saveSetting({ default_mode: e.target.value }); };
+document.getElementById("model").onchange = e => saveSetting({ answer_model: e.target.value });
+
+async function loadBookmarklet() {
+  const r = await fetch(BASE + "/api/bookmarklet");
+  if (r.ok) document.getElementById("bm").href = await r.text();
+}
+document.getElementById("bm").onclick = e => { e.preventDefault(); alert("Drag this button to your bookmarks bar, then click it while you're on udemy.com."); };
+
+document.getElementById("upload").onclick = async () => {
+  const files = document.getElementById("files").files, job = document.getElementById("job");
+  if (!files.length) { job.textContent = "Choose the export file(s) first."; return; }
+  const fd = new FormData(); for (const f of files) fd.append("files", f);
+  const btn = document.getElementById("upload"); btn.disabled = true; job.className = "muted"; job.textContent = "Uploading…";
+  try {
+    const { job: id } = await api("/api/import", { method: "POST", body: fd });
+    while (true) {
+      await new Promise(r => setTimeout(r, 2000));
+      const s = await api(`/api/jobs/${id}`);
+      job.textContent = s.message;
+      if (s.status !== "running") {
+        if (s.status === "failed") job.className = "error";
+        else job.textContent += " " + s.results.map(r => `${r.course}: ${r.lectures} lectures, ${r.passages} passages.`).join(" ");
+        break;
+      }
+    }
+    loadCourses(); loadBookmarklet(); loadBudget();
+  } catch (err) { job.className = "error"; job.textContent = err.message; }
+  finally { btn.disabled = false; }
+};
+
+async function loadBudget() {
+  try {
+    const b = await api("/api/budget");
+    const reset = b.resets_at ? ` Resets ${new Date(b.resets_at).toLocaleDateString()}.` : "";
+    document.getElementById("budget").textContent = `$${b.spent.toFixed(2)} spent of $${b.limit} this period.${reset} When it runs out, questions pause until the reset.`;
+  } catch (e) { document.getElementById("budget").textContent = "Couldn't read the budget right now."; }
+}
+(async () => {
+  const s = await api("/api/settings");
+  document.getElementById("mode").value = s.default_mode;
+  document.getElementById("model").innerHTML = Object.entries(s.models).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("");
+  document.getElementById("model").value = s.answer_model;
+  loadCourses(); loadBookmarklet(); loadBudget();
+})();
+</script>
+</body>
+</html>
