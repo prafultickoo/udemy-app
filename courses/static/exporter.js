@@ -31,20 +31,41 @@
 
   try {
     const courses = [];
-    let p = "users/me/subscribed-courses/?page_size=100&ordering=title&fields[course]=id,title,url,image_240x135";
-    while (p) { const d = await api(p); courses.push(...d.results); p = nextPath(d.next); await sleep(PAUSE_MS); }
+    const FIELDS = "&fields[course]=id,title,url,image_240x135,enrollment_time,last_accessed_time";
+    const seen = new Set();
+    /* normal list plus archived courses (Udemy hides archived ones from the normal list) */
+    for (const start of ["users/me/subscribed-courses/?page_size=100" + FIELDS,
+                         "users/me/subscribed-courses/?page_size=100&is_archived=true" + FIELDS]) {
+      let p = start;
+      try {
+        while (p) {
+          const d = await api(p);
+          for (const c of d.results) if (!seen.has(c.id)) { seen.add(c.id); courses.push(c); }
+          p = nextPath(d.next); await sleep(PAUSE_MS);
+        }
+      } catch (e) { if (start.includes("is_archived")) break; throw e; }  /* archived list is a bonus; never fail on it */
+    }
     if (!courses.length) { say("No courses found on this Udemy account."); return; }
+    /* newest purchases first when Udemy gives enrolment dates, otherwise A to Z */
+    const when = c => Date.parse(c.enrollment_time || "") || 0;
+    courses.sort((a, b) => (when(b) - when(a)) || a.title.localeCompare(b.title));
+    const fmt = t => t ? new Date(t).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "";
 
     const here = location.pathname.match(/^\/course\/([^/]+)\//);
-    body.innerHTML = '<div style="margin-bottom:8px;color:#555">Tick the courses to export. Courses already in the app are unticked.</div>' +
-      '<label style="display:block;margin-bottom:8px"><input type="checkbox" id="pt-all"> <b>Select all</b></label>' +
+    body.innerHTML = '<div style="margin-bottom:8px;color:#555">' + courses.length + ' courses found on your Udemy account' +
+      (courses.some(when) ? ", newest first" : "") + '. Courses already in the app are unticked.</div>' +
+      '<input id="pt-find" type="search" placeholder="Search your courses…" style="width:100%;box-sizing:border-box;padding:8px;margin-bottom:8px;border:1px solid #d1d7dc;border-radius:6px;font:inherit">' +
+      '<label style="display:block;margin-bottom:8px"><input type="checkbox" id="pt-all"> <b>Select all shown</b></label>' +
       courses.map(c => {
-        const on = here ? c.url === "/course/" + here[1] + "/" : !HAVE.has(c.id);
-        return '<label style="display:flex;gap:8px;padding:4px 0"><input type="checkbox" data-id="' + c.id + '"' + (on ? " checked" : "") + '><span>' +
-          c.title.replace(/</g, "&lt;") + (HAVE.has(c.id) ? ' <small style="color:#888">(in app)</small>' : "") + "</span></label>";
+        const on = here ? c.url === "/course/" + here[1] + "/" : false;
+        return '<label data-t="' + c.title.toLowerCase().replace(/"/g, "&quot;") + '" style="display:flex;gap:8px;padding:4px 0"><input type="checkbox" data-id="' + c.id + '"' + (on ? " checked" : "") + '><span>' +
+          c.title.replace(/</g, "&lt;") + (HAVE.has(c.id) ? ' <small style="color:#888">(in app)</small>' : "") +
+          (c.enrollment_time ? '<br><small style="color:#888">bought ' + fmt(c.enrollment_time) + "</small>" : "") + "</span></label>";
       }).join("");
     foot.innerHTML = '<button id="pt-go" style="width:100%;padding:10px;border:0;border-radius:8px;background:#5624d0;color:#fff;font-weight:600;cursor:pointer">Export ticked courses</button>';
-    body.querySelector("#pt-all").onchange = e => body.querySelectorAll("input[data-id]").forEach(i => { i.checked = e.target.checked; });
+    const rows = () => [...body.querySelectorAll("label[data-t]")];
+    body.querySelector("#pt-find").oninput = e => { const f = e.target.value.toLowerCase(); rows().forEach(l => { l.style.display = l.dataset.t.includes(f) ? "flex" : "none"; }); };
+    body.querySelector("#pt-all").onchange = e => rows().filter(l => l.style.display !== "none").forEach(l => { l.querySelector("input").checked = e.target.checked; });
     await new Promise(r => { foot.querySelector("#pt-go").onclick = r; });
 
     const picked = new Set([...body.querySelectorAll("input[data-id]:checked")].map(i => +i.dataset.id));
