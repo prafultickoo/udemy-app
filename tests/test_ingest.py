@@ -74,3 +74,14 @@ def test_links_and_times():
         "https://www.udemy.com/course/python-bootcamp/learn/lecture/42?start=75#overview"
     assert qa.lecture_link("/course/x/", 42, None) == "https://www.udemy.com/course/x/learn/lecture/42#overview"
     assert qa.lecture_link(None, 42, 5) is None
+
+
+def test_base64_and_list_embeddings_decode_the_same():
+    import base64
+
+    import numpy as np
+
+    from courses import llm
+    v = np.array([0.5, -1.25, 3.0], dtype=np.float32)
+    assert np.array_equal(llm._vector(base64.b64encode(v.tobytes()).decode()), v)
+    assert np.array_equal(llm._vector([0.5, -1.25, 3.0]), v)

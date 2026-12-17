@@ -251,6 +251,8 @@ async def import_files(files: list[UploadFile] = File(...)):
             raise HTTPException(400, f"{f.filename}: {e}")
     if not courses:
         raise HTTPException(400, "No courses found in the file(s).")
+    if any(j["status"] == "running" for j in JOBS.values()):
+        raise HTTPException(409, "An import is already running. Wait for it to finish, then try again.")
     job_id = uuid.uuid4().hex[:12]
     JOBS[job_id] = {"status": "running", "done": 0, "total": len(courses), "message": "Starting…", "results": []}
     threading.Thread(target=_run_import, args=(job_id, courses), daemon=True).start()

@@ -8,6 +8,7 @@ Export format ("udemy-export-v1"):
 """
 import html
 import re
+from concurrent.futures import ThreadPoolExecutor
 from html.parser import HTMLParser
 
 from . import db, llm
@@ -15,6 +16,7 @@ from . import db, llm
 TARGET_WORDS = 180
 OVERLAP_WORDS = 40
 EMBED_BATCH = 96
+EMBED_PARALLEL = 4  # batches sent to the AI service at the same time
 
 _TIME = re.compile(r"(?:(\d+):)?(\d{1,2}):(\d{2})[.,](\d{1,3})\s*-->")
 _TAG = re.compile(r"<[^>]+>")
@@ -113,10 +115,18 @@ def import_course(course: dict, progress=lambda msg: None) -> dict:
         for start, text in lecture_chunks(lec):
             rows.append((lec["id"], start, text, header + text))
 
-    vectors = []
-    for i in range(0, len(rows), EMBED_BATCH):
-        progress(f"{course['title']}: indexing {min(i + EMBED_BATCH, len(rows))} of {len(rows)} passages")
-        vectors += llm.embed([r[3] for r in rows[i:i + EMBED_BATCH]])
+    batches = [[r[3] for r in rows[i:i + EMBED_BATCH]] for i in range(0, len(rows), EMBED_BATCH)]
+    done = 0
+
+    def embed_batch(texts):
+        nonlocal done
+        out = llm.embed(texts)
+        done += len(texts)
+        progress(f"{course['title']}: indexing {done} of {len(rows)} passages")
+        return out
+
+    with ThreadPoolExecutor(EMBED_PARALLEL) as pool:
+        vectors = [v for batch in pool.map(embed_batch, batches) for v in batch]
 
     with db.conn() as c, c.transaction():
         c.execute("INSERT INTO courses (id, title, url, image) VALUES (%s, %s, %s, %s) "

@@ -1,4 +1,5 @@
 """All AI calls go through LiteLLM with this app's own key (courses-app, $15 / 30 days)."""
+import base64
 import os
 
 import httpx
@@ -27,9 +28,16 @@ def _post(path: str, body: dict) -> dict:
     return r.json()
 
 
+def _vector(e) -> np.ndarray:
+    """Embeddings come back as base64 (much smaller and faster than JSON numbers); accept plain lists too."""
+    if isinstance(e, str):
+        return np.frombuffer(base64.b64decode(e), dtype=np.float32).copy()
+    return np.array(e, dtype=np.float32)
+
+
 def embed(texts: list[str]) -> list[np.ndarray]:
-    data = _post("/embeddings", {"model": EMBED_MODEL, "input": texts})["data"]
-    return [np.array(d["embedding"], dtype=np.float32) for d in sorted(data, key=lambda d: d["index"])]
+    data = _post("/embeddings", {"model": EMBED_MODEL, "input": texts, "encoding_format": "base64"})["data"]
+    return [_vector(d["embedding"]) for d in sorted(data, key=lambda d: d["index"])]
 
 
 def chat(model: str, messages: list[dict], max_tokens: int = 1500) -> str:
